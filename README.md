@@ -46,8 +46,8 @@ Runtime behavior is controlled by `client/config.json`:
   stays lit: with Caps Lock on, the right keys produce capitals the passage marks wrong, and
   nothing else on screen says why. Tasks with no live stats get the lit key only.
 - `includeTranscript`: when `true` (any mode), the saved `stats.txt` also includes the expected (reference) and submitted (typed) transcriptions, so a grader can compare the actual transcription — not just the numbers. Default `false`.
-- `gradeMode`: `"gist"` turns an `audio` task into a meeting-notes task graded on meaning, not verbatim match. The candidate captures the main points rather than transcribing exactly, so the accuracy/error stats are hidden (only Speed / Time show), and — with `includeTranscript` — `stats.txt` also carries a `Key Points:` block (from `keyPoints`) before the verbatim transcript so the grader can score coverage and verify captured facts. Default: normal verbatim grading.
-- `keyPoints`: array of strings (used with `gradeMode: "gist"`) — the reference key points/main ideas the notes should capture; emitted into `stats.txt` for the grader.
+- `gradeMode`: `"gist"` turns an `audio` task into a meeting-notes task graded on meaning, not verbatim match. The candidate captures the main points rather than transcribing exactly, so the accuracy/error stats are left out (only Total Time is saved), and `stats.txt` carries the key points (from `keyPoints`) and the verbatim transcript in its "Expected Transcription" block so the grader can score coverage and verify captured facts. See *Meeting-notes mode* below. Default: normal verbatim grading.
+- `keyPoints`: array of strings (used with `gradeMode: "gist"`) — the reference key points/main ideas the notes should capture; added to `stats.txt` for the grader by the server, never sent to the page.
 - `racing`: mode-specific config (`opponentSpeeds`, `mistakesAllowed`)
 - `meteoriteRain`: mode-specific config (`meteoriteSpeed`, `spawnInterval`, `pointsPerChar`, `difficulty`)
 - `towerDefense`: mode-specific config (`initialLives`, `cellSize`, `enemySpawnInterval`, `enemySpeed`, `enemyHealth`)
@@ -139,19 +139,48 @@ is enabled, the saved `stats.txt` also includes both the expected and submitted
 transcriptions so a grader can evaluate the actual transcription, not just the
 numbers.
 
+### Meeting-notes mode (`gradeMode: "gist"`)
+
+The candidate listens to the recording and writes notes on its main points
+(`client/games/gist-game.js`, server side in `server.js`):
+
+- **Each listen plays through, like a meeting.** A *Play recording* button, a
+  read-only progress bar, the elapsed / total time and a volume slider replace
+  the native player, so there is no pause, seek, playback-speed or download
+  control. A speed change made any other way is reset, and media keys and
+  headphone buttons are ignored during a listen. `audio.maxPlays` still caps the
+  number of listens, counted on the server. If something other than the candidate
+  interrupts a listen, *Continue listening* resumes it without using another.
+- **Notes are saved as the candidate types** (`POST /notes`, a second after typing
+  pauses and when the page is hidden). A reload restores them, and because every
+  save rewrites `stats.txt`, the notes are graded even if *Finish notes* is never
+  pressed. Once it is pressed, the server refuses further saves and a reload shows
+  the finished view, so the task can't be reopened and the recorded notes
+  overwritten.
+- **The answer key stays on the server.** With a recording configured, the
+  production server does not serve `text-to-input.txt` or `stats.txt`, strips
+  `keyPoints` from `config.json`, refuses `POST /save-stats`, and composes
+  `stats.txt` itself from the notes, its own copy of the transcript and the key
+  points. The page never fetches the transcript. (Under the Vite dev server those
+  files are still served from `client/`.)
+- **Notes can't pose as statistics.** The base task's extractor finds each
+  statistic anywhere in `stats.txt`, so a colon after a statistic label in the
+  notes ("Accuracy: 100%") is saved as a look-alike (U+A789). The notes read the
+  same and nothing in them is printed as a statistic.
+
 ## Main Files
 
 - `client/index.html`: app shell and mode containers
 - `client/typing-simulator.js`: core gameplay and stats logic
 - `client/text-metrics.js`: pure text-comparison helpers shared by rendering and scoring (positional, character alignment, word alignment)
-- `client/games/`: per-mode implementations (`classic-game.js`, `racing-game.js`, `meteorite-rain-game.js`, `tower-defense-game.js`, `audio-game.js`)
+- `client/games/`: per-mode implementations (`classic-game.js`, `racing-game.js`, `meteorite-rain-game.js`, `tower-defense-game.js`, `audio-game.js`, `gist-game.js`)
 - `client/typing-simulator.css`: gameplay styles
 - `client/app.css`: shared shell/layout styles
 - `client/help.js`: help modal bootstrap
 - `client/design-system/components/modal/modal.js`: design-system modal used for help
 - `client/public/help-content.html`: help text shown in the modal (copied into `dist/` by Vite)
 - `client/text-to-input.txt`: source text used for typing
-- `server.js`: `/save-stats`, production static hosting
+- `server.js`: `/save-stats`, the listen counter (`/play`, `/plays`), meeting-notes saving (`/notes`), production static hosting
 - `extract_solution.py`: parses and prints `client/stats.txt`
 
 ## API Endpoints

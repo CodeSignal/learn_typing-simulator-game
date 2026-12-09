@@ -456,6 +456,58 @@
   background: var(--Colors-Box-Background-Secondary);
 }
 
+/* Meeting-notes player: a play button, a read-only progress bar, and volume. */
+.bespoke .gist-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--UI-Spacing-spacing-m);
+  width: 100%;
+  max-width: 480px;
+}
+
+.bespoke .gist-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--Colors-Stroke-Default);
+  overflow: hidden;
+}
+
+.bespoke .gist-progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--Colors-Primary-Default);
+  transition: width 0.25s linear;
+}
+
+.bespoke .gist-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--UI-Spacing-spacing-m);
+  width: 100%;
+  font-family: var(--body-family);
+  font-size: var(--Fonts-Body-Default-sm);
+  color: var(--Colors-Text-Body-Medium);
+}
+
+.bespoke .gist-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.bespoke .gist-volume {
+  display: flex;
+  flex-direction: row; /* the design system stacks labels */
+  align-items: center;
+  gap: var(--UI-Spacing-spacing-s);
+}
+
+.bespoke .gist-volume input {
+  width: 110px;
+  accent-color: var(--Colors-Primary-Default);
+}
+
 .bespoke .audio-controls {
   display: flex;
   gap: var(--UI-Spacing-spacing-md);

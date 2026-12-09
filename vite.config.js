@@ -19,6 +19,10 @@ export default defineConfig({
       '/plays': {
         target: 'http://localhost:3001',
         changeOrigin: true
+      },
+      '/notes': {
+        target: 'http://localhost:3001',
+        changeOrigin: true
       }
     }
   },
