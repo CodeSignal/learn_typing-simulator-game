@@ -9,3 +9,8 @@ dist/
 plays.json
 client/plays.json
 dist/plays.json
+
+# runtime artifact: server-side meeting-notes draft
+notes.json
+client/notes.json
+dist/notes.json

@@ -320,9 +320,7 @@ export class AudioGame {
       if (!ready) {
         message = 'Loading audio…';
       } else if (max) {
-        message = this.playsUsed >= max
-          ? `You have used all ${max} plays.`
-          : `Plays used: ${this.playsUsed} of ${max}.`;
+        message = this._limitStatus(max);
       } else {
         message = '';
       }
@@ -332,6 +330,13 @@ export class AudioGame {
       message = 'Audio playback is not available in this browser.';
     }
     this._updateStatus(message);
+  }
+
+  // The status line once the clip is ready, for a task with a listen limit.
+  _limitStatus(max) {
+    return this.playsUsed >= max
+      ? `You have used all ${max} plays.`
+      : `Plays used: ${this.playsUsed} of ${max}.`;
   }
 
   _updateStatus(message) {

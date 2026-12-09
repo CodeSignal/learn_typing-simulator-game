@@ -63,14 +63,15 @@ transcripts in STDOUT for the grader.
 - `client/games/racing-game.js`: racing mode behavior and animation
 - `client/games/meteorite-rain-game.js`: meteorite rain gameplay loop
 - `client/games/tower-defense-game.js`: tower defense gameplay loop and UI updates
-- `client/games/audio-game.js`: audio dictation mode (speaks the hidden target text, captures the transcription, and triggers stats)
+- `client/games/audio-game.js`: audio dictation mode (plays the clip with an optional listen limit, captures the transcription, and triggers stats)
+- `client/games/gist-game.js`: meeting-notes mode (`gradeMode: "gist"`), extending audio-game.js: a play-only player, notes autosaved to and restored from `/notes`, and a final save the server composes into `stats.txt`. `referenceStaysOnServer` in `client/config.js` and `isGistTask` in `server.js` must agree on which tasks keep their transcript and key points server-side
 - `client/typing-simulator.css`: simulator visuals for all game modes
 - `client/help.js`: help modal bootstrap
 - `client/design-system/components/modal/modal.js`: design-system modal component used by help modal flow
 - `client/public/help-content.html`: help guide loaded into the modal at runtime (Vite copies it into `dist/`)
 - `client/config.json`: runtime feature toggles and mode parameters
 - `client/text-to-input.txt`: source text used for typing content/word pool
-- `server.js`: API server for `/save-stats` and production static hosting
+- `server.js`: API server for `/save-stats`, the listen counter (`/play`, `/plays`), meeting-notes saving (`/notes`, which also composes the gist `stats.txt`), and production static hosting (which withholds a gist task's transcript, key points and stats file)
 - `extract_solution.py`: utility that parses and prints `client/stats.txt`
 
 ## Development Commands

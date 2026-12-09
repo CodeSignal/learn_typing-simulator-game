@@ -102,16 +102,226 @@ function readPlaysUsed() {
 }
 
 // Write to a sibling temp file and rename, so an interrupted write can never
-// leave a truncated plays.json behind (rename is atomic on the same filesystem).
-function writePlaysUsed(playsUsed) {
-  const playsPath = getPlaysFilePath();
-  const dir = path.dirname(playsPath);
+// leave a truncated file behind (rename is atomic on the same filesystem).
+function writeFileAtomic(filePath, data) {
+  const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const tempPath = path.join(dir, `.plays.${process.pid}.tmp`);
-  fs.writeFileSync(tempPath, JSON.stringify({ playsUsed }), 'utf8');
-  fs.renameSync(tempPath, playsPath);
+  const tempPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.tmp`);
+  fs.writeFileSync(tempPath, data, 'utf8');
+  fs.renameSync(tempPath, filePath);
+}
+
+function writePlaysUsed(playsUsed) {
+  writeFileAtomic(getPlaysFilePath(), JSON.stringify({ playsUsed }));
+}
+
+// --- Meeting-notes (gist) tasks ---------------------------------------------
+//
+// In a meeting-notes task the transcript and the key points are the answer key,
+// and the candidate's browser never needs them: it only plays the recording and
+// collects notes. So this server keeps them. It does not serve
+// text-to-input.txt, strips keyPoints from config.json, does not serve the
+// stats file it writes, and composes that stats file itself from the notes the
+// page sends, so the reference never crosses the network and the page cannot
+// write arbitrary stats. (Under the Vite dev server these files are served
+// straight from client/; the protection is in the production server.)
+
+function getTextFilePath() {
+  return isProduction
+    ? path.join(DIST_DIR, 'text-to-input.txt')
+    : path.join(CLIENT_DIR, 'text-to-input.txt');
+}
+
+// The candidate's notes and whether they pressed Finish, so a reload restores
+// the notes and a finished task stays finished.
+function getNotesFilePath() {
+  return isProduction
+    ? path.join(DIST_DIR, 'notes.json')
+    : path.join(CLIENT_DIR, 'notes.json');
+}
+
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(getConfigFilePath(), 'utf8'));
+  } catch (error) {
+    return null;
+  }
+}
+
+// Same test as referenceStaysOnServer in client/config.js. Without a recording
+// the page falls back to reading the transcript aloud, so it needs the text.
+function isGistTask(config) {
+  return !!config && config.gameType === 'audio' && config.gradeMode === 'gist' &&
+    !!(config.audio && typeof config.audio.src === 'string' && config.audio.src);
+}
+
+// The transcript exactly as the page would hold it (client/text.js loadText).
+function readTranscript() {
+  try {
+    return fs.readFileSync(getTextFilePath(), 'utf8')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd();
+  } catch (error) {
+    return '';
+  }
+}
+
+function readNotes() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(getNotesFilePath(), 'utf8'));
+    return {
+      notes: typeof saved.notes === 'string' ? saved.notes : '',
+      elapsed: Number.isFinite(saved.elapsed) ? saved.elapsed : 0,
+      finished: saved.finished === true
+    };
+  } catch (error) {
+    return { notes: '', elapsed: 0, finished: false };
+  }
+}
+
+// The base task's extract_solution.py finds each statistic with an unanchored
+// regex over the whole file and keeps the first match. A gist stats file has
+// only Total Time, so notes reading "Accuracy: 100%" or "Score: 5" would be
+// printed to the grader as real statistics, and a blank line followed by
+// "Generated:" would cut the notes short. Swapping the colon after those labels
+// for a look-alike (U+A789) breaks the match and leaves the text reading the same.
+const STAT_LABELS = /(Total Errors Made|Errors Left \(Unfixed\)|Total Time|Accuracy|Speed|Generated|Status|Score|Expected Transcription|Submitted Transcription|Key Points)(\s*):/gi;
+
+function neutralizeStatLabels(text) {
+  return text.replace(STAT_LABELS, '$1$2꞉');
+}
+
+// The stats.txt body for a meeting-notes task. Notes are graded on meaning, so
+// the verbatim-derived numbers (Accuracy, Total Errors, Errors Left, Speed) are
+// left out; extract_solution.py prints only the fields it finds. The transcript
+// labels are fixed by that same parser, so they stay, and the blocks are
+// reframed inside so the grader does not read this as a transcription exercise.
+function composeGistStats(config, notes, elapsed) {
+  const keyPoints = Array.isArray(config.keyPoints) ? config.keyPoints : [];
+  const points = keyPoints.length
+    ? keyPoints.map(point => `- ${point}`).join('\n')
+    : '(none configured)';
+
+  const reference = [
+    '[REFERENCE FOR GRADING. The candidate was asked to take NOTES, not to',
+    'transcribe. Do not compare their wording against the recording.]',
+    '',
+    'KEY POINTS THE NOTES SHOULD CAPTURE:',
+    points,
+    '',
+    'RECORDING TRANSCRIPT (for fact-checking only):',
+    readTranscript()
+  ].join('\n');
+
+  const submitted = [
+    '[CANDIDATE NOTES. Free-form notes, not a transcription attempt.]',
+    '',
+    neutralizeStatLabels(notes)
+  ].join('\n');
+
+  return `Typing Statistics
+==================
+
+Total Time: ${elapsed.toFixed(2)} seconds
+
+Expected Transcription:
+${reference}
+
+Submitted Transcription:
+${submitted}
+
+Generated: ${new Date().toLocaleString()}
+`;
+}
+
+// Notes for a five-minute recording run to a few thousand characters; the cap
+// only stops a runaway request.
+const MAX_NOTES_LENGTH = 100000;
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function sendJson(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+// POST /notes {notes, elapsed, final}: save a draft (the page saves as the
+// candidate types) or, with final, the finished notes. Each save rewrites
+// stats.txt, so the notes are graded even if Finish is never pressed. Once
+// finished, further saves are refused: a reload cannot reopen the task and
+// overwrite what was recorded.
+function handleNotesPost(req, res) {
+  const config = readConfig();
+  if (!isGistTask(config)) {
+    sendJson(res, 404, { error: 'Not a meeting-notes task' });
+    return;
+  }
+
+  let body = '';
+  let tooLarge = false;
+  req.on('data', chunk => {
+    if (tooLarge) return;
+    body += chunk.toString();
+    if (body.length > MAX_BODY_BYTES) tooLarge = true;
+  });
+  req.on('end', () => {
+    if (tooLarge) {
+      sendJson(res, 413, { error: 'Notes too large' });
+      return;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(body);
+    } catch (error) {
+      sendJson(res, 400, { error: 'Invalid notes payload' });
+      return;
+    }
+    const notes = payload && typeof payload.notes === 'string' ? payload.notes : null;
+    const elapsed = payload && Number.isFinite(payload.elapsed) && payload.elapsed >= 0 ? payload.elapsed : 0;
+    if (notes === null || notes.length > MAX_NOTES_LENGTH) {
+      sendJson(res, 400, { error: 'Invalid notes payload' });
+      return;
+    }
+
+    try {
+      if (readNotes().finished) {
+        sendJson(res, 409, { finished: true });
+        return;
+      }
+      const finished = payload.final === true;
+      writeFileAtomic(getNotesFilePath(), JSON.stringify({ notes, elapsed, finished }));
+      writeFileAtomic(getStatsFilePath(), composeGistStats(config, notes, elapsed));
+      sendJson(res, 200, { saved: true, finished });
+    } catch (error) {
+      console.error('Error saving notes:', error);
+      sendJson(res, 500, { error: 'Failed to save notes' });
+    }
+  });
+}
+
+// Files a meeting-notes page must not be able to fetch, and config.json with
+// the key points taken out. `relativePath` is the requested file resolved
+// against dist/, so spellings like "/./text-to-input.txt" land on the same name.
+// Returns true when it has answered the request.
+function serveGistRestricted(relativePath, res) {
+  const config = readConfig();
+  if (!isGistTask(config)) return false;
+
+  const file = relativePath.split(path.sep).join('/').toLowerCase();
+  if (file === 'text-to-input.txt' || file === 'stats.txt' || file === 'notes.json') {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('File not found');
+    return true;
+  }
+  if (file === 'config.json') {
+    const { keyPoints, ...rest } = config;
+    sendJson(res, 200, rest);
+    return true;
+  }
+  return false;
 }
 
 // Serve static files
@@ -164,7 +374,19 @@ function handlePostRequest(req, res, parsedUrl) {
     return;
   }
 
+  if (parsedUrl.pathname === '/notes') {
+    handleNotesPost(req, res);
+    return;
+  }
+
   if (parsedUrl.pathname === '/save-stats') {
+    // A meeting-notes task's stats are composed here from its notes (see
+    // /notes), so the page cannot write them directly.
+    if (isGistTask(readConfig())) {
+      sendJson(res, 403, { error: 'Meeting-notes stats are saved through /notes' });
+      return;
+    }
+
     let body = '';
 
     req.on('data', chunk => {
@@ -219,6 +441,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // The saved notes, so the page can restore them after a reload, or show the
+  // finished view if they were already submitted.
+  if (parsedUrl.pathname === '/notes') {
+    if (!isGistTask(readConfig())) {
+      sendJson(res, 404, { error: 'Not a meeting-notes task' });
+      return;
+    }
+    sendJson(res, 200, readNotes());
+    return;
+  }
+
   // In production mode, serve static files from dist directory
   if (isProduction) {
     // Strip leading slashes so path.join/resolve can't ignore DIST_DIR
@@ -235,6 +468,8 @@ const server = http.createServer((req, res) => {
       res.end('Forbidden');
       return;
     }
+
+    if (serveGistRestricted(relativePath, res)) return;
 
     serveFile(filePath, res);
   } else {

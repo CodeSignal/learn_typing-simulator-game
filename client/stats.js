@@ -306,6 +306,9 @@ export function formatStatValue(statKey, stats) {
 // Update real-time stats display
 export function updateRealtimeStats() {
   if (!state.realtimeStatsContainer) return;
+  // A submitted audio task is showing its result; don't bring the live stats
+  // back over it (startup calls this after a reload restored a finished task).
+  if (state.currentGame && state.currentGame.hasSubmitted === true) return;
 
   if (!Array.isArray(state.config.realTimeStats) || state.config.realTimeStats.length === 0) {
     state.realtimeStatsContainer.style.display = 'none';
