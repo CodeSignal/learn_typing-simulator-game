@@ -14,7 +14,8 @@
 // display it can also reinterpret text behind the cursor, which word alignment
 // avoids by resynchronising at every word and separator boundary.
 //
-// Everything in this module is pure: no state, no DOM.
+// Everything in this module is pure: no DOM, and the one cache it keeps (see
+// countUnfixedErrors) never changes an answer, only how often it is computed.
 
 export const MARKING_MODES = ['positional', 'character', 'word'];
 export const ERROR_METRICS = ['positional', 'character', 'word'];
@@ -28,11 +29,12 @@ export const ERROR_METRICS = ['positional', 'character', 'word'];
 // `missing` and `extra` only ever appear in the alignment modes.
 const COUNTS_AS_ERROR = { substitute: true, missing: true, extra: true };
 
-// How far the typed text may drift out of step with the reference before the
-// alignment gives up and behaves positionally. Bounding it keeps the cost
-// linear in the passage length instead of quadratic, which matters because
-// alignment runs on every keystroke; real typing never drifts this far.
-const MAX_DRIFT = 64;
+// How far out of step with the reference the alignment looks first. Searching
+// only near the diagonal keeps the cost linear in the passage length, which
+// matters because alignment runs on every keystroke. It is a starting point,
+// not a limit: a skipped or repeated line drifts further than this, and the
+// alignment widens until its answer is exact (see alignToPrefix).
+const INITIAL_BAND = 64;
 
 export function normalizeMarkingMode(value) {
   return MARKING_MODES.includes(value) ? value : 'positional';
@@ -68,21 +70,40 @@ export function editDistance(a, b) {
 }
 
 // Align `typed` against the best-matching PREFIX of `reference`, so the part
-// not reached yet stays pending instead of counting as skipped. Only cells
-// within MAX_DRIFT of the diagonal are considered.
+// not reached yet stays pending instead of counting as skipped.
+//
+// The search starts in a narrow band around the diagonal and doubles it until
+// the answer is provably the true optimum. That proof is cheap: every step off
+// the diagonal is an insertion or a deletion and costs 1, so any alignment that
+// strays more than `band` cells from it costs more than `band`. A banded result
+// costing no more than `band` therefore cannot be beaten outside the band.
+// Ordinary typing settles in the first band; skipping a line of the passage, or
+// typing one twice, takes a wider one, where a fixed band used to align every
+// later character against the wrong text and report hundreds of errors.
 function alignToPrefix(typed, reference) {
+  const limit = Math.max(typed.length, reference.length);
+  for (let band = INITIAL_BAND; ; band *= 2) {
+    const result = alignWithinBand(typed, reference, band);
+    if ((result && result.cost <= band) || band >= limit) return result;
+  }
+}
+
+// One pass of alignToPrefix, restricted to cells within `band` of the diagonal.
+// Returns null when no end cell is in reach (the typed text is more than `band`
+// longer than the whole reference).
+function alignWithinBand(typed, reference, band) {
   const n = typed.length;
   const m = reference.length;
 
-  // Only cells within MAX_DRIFT of the diagonal are reachable, so each row
-  // stores just that window. Storing full rows would allocate the whole n×m
-  // matrix on every keystroke, which on a passage of any length is megabytes.
-  const width = 2 * MAX_DRIFT + 1;
+  // Only cells within the band are reachable, so each row stores just that
+  // window. Storing full rows would allocate the whole n×m matrix on every
+  // keystroke, which on a passage of any length is megabytes.
+  const width = Math.min(2 * band + 1, m + 1);
   const INF = 0x3fffffff;
   const cells = new Int32Array((n + 1) * width).fill(INF);
 
-  const lo = (i) => Math.max(0, i - MAX_DRIFT);
-  const hi = (i) => Math.min(m, i + MAX_DRIFT);
+  const lo = (i) => Math.max(0, i - band);
+  const hi = (i) => Math.min(m, i + band);
   const at = (i, j) => (j < lo(i) || j > hi(i) ? INF : cells[i * width + (j - lo(i))]);
   const put = (i, j, v) => { cells[i * width + (j - lo(i))] = v; };
 
@@ -103,10 +124,12 @@ function alignToPrefix(typed, reference) {
 
   // Where in the reference did this typing get to? Prefer consuming more of it
   // when two stopping points cost the same.
-  let best = lo(n);
+  let best = -1;
   for (let j = lo(n); j <= hi(n); j++) {
-    if (at(n, j) <= at(n, best)) best = j;
+    if (best < 0 || at(n, j) <= at(n, best)) best = j;
   }
+  if (best < 0) return null;
+  const cost = at(n, best);
 
   const ops = [];
   let i = n;
@@ -130,7 +153,7 @@ function alignToPrefix(typed, reference) {
   }
   ops.reverse();
 
-  return { ops, consumed: best };
+  return { ops, consumed: best, cost };
 }
 
 function markPositional(typed, reference) {
@@ -183,6 +206,11 @@ function alignTokens(typedTokens, refTokens) {
   const width = m + 1;
   const cost = new Int32Array((n + 1) * width);
 
+  // Classify each token once; the table below visits every pair, and a regex
+  // per visit was most of the time spent on each keystroke in a long passage.
+  const typedSep = typedTokens.map(isSeparator);
+  const refSep = refTokens.map(isSeparator);
+
   for (let i = 0; i <= n; i++) cost[i * width] = i;
   for (let j = 0; j <= m; j++) cost[j] = j;
 
@@ -190,7 +218,7 @@ function alignTokens(typedTokens, refTokens) {
     for (let j = 1; j <= m; j++) {
       const t = typedTokens[i - 1];
       const r = refTokens[j - 1];
-      const substitute = isSeparator(t) === isSeparator(r)
+      const substitute = typedSep[i - 1] === refSep[j - 1]
         ? cost[(i - 1) * width + (j - 1)] + (t === r ? 0 : 1)
         : INF;
       cost[i * width + j] = Math.min(
@@ -215,7 +243,7 @@ function alignTokens(typedTokens, refTokens) {
   while (i > 0 || j > 0) {
     const t = i > 0 ? typedTokens[i - 1] : null;
     const r = j > 0 ? refTokens[j - 1] : null;
-    const pairable = t !== null && r !== null && isSeparator(t) === isSeparator(r);
+    const pairable = t !== null && r !== null && typedSep[i - 1] === refSep[j - 1];
 
     if (pairable && cost[i * width + j] === cost[(i - 1) * width + (j - 1)] + (t === r ? 0 : 1)) {
       pairs.push({ typed: t, ref: r });
@@ -242,10 +270,14 @@ function markWord(typed, reference) {
   const { pairs, consumed } = alignTokens(tokenize(typed), refTokens);
   const ops = [];
 
-  // The last pair holding a typed token is the one still being typed.
+  // The typing has moved past a reference token only once a later WORD has
+  // been typed. A separator on its own doesn't count: a space or period slipped
+  // into the passage's last word would otherwise mark the rest of that word
+  // skipped, leave nothing pending, and end the task there, mid-word, with no
+  // way back. Until a later word arrives, what is left of the word stays pending.
   let lastReached = -1;
   for (let p = 0; p < pairs.length; p++) {
-    if (pairs[p].typed !== null) lastReached = p;
+    if (pairs[p].typed !== null && !isSeparator(pairs[p].typed)) lastReached = p;
   }
 
   for (let p = 0; p < pairs.length; p++) {
@@ -269,8 +301,9 @@ function markWord(typed, reference) {
     const inner = alignToPrefix(typedToken, refToken);
     for (let i = 0; i < inner.ops.length; i++) ops.push(inner.ops[i]);
 
-    // The token being typed right now is unfinished, not wrong.
-    const unfinished = p === lastReached;
+    // The token being typed right now is unfinished, not wrong — and so is any
+    // token after it that only separators have reached so far.
+    const unfinished = p >= lastReached;
     for (let i = inner.consumed; i < refToken.length; i++) {
       ops.push({ op: unfinished ? 'pending' : 'missing', char: refToken[i] });
     }
@@ -312,11 +345,15 @@ export function nothingLeftToType(ops) {
 }
 
 // How long the typed text may grow. Positionally, never past the passage. Under
-// alignment an extra character pushes the end of the passage one keystroke
-// further out, so capping at the passage length would refuse exactly the
-// keystroke that finishes it; allow the drift the alignment itself tolerates.
+// alignment every extra character pushes the end of the passage one keystroke
+// further out, so the cap has to leave room for all the extras a real attempt
+// can contain, or it refuses keystrokes while part of the passage is still to
+// type and the task can never finish. A quarter of the passage covers several
+// lines typed twice over; the cap exists only so a held key can't grow the text
+// (and the alignment's work) without bound.
 export function maxTypedLength(mode, referenceLength) {
-  return normalizeMarkingMode(mode) === 'positional' ? referenceLength : referenceLength + MAX_DRIFT;
+  if (normalizeMarkingMode(mode) === 'positional') return referenceLength;
+  return referenceLength + Math.max(INITIAL_BAND, Math.ceil(referenceLength / 4));
 }
 
 export function countMarkedErrors(ops) {
@@ -327,6 +364,9 @@ export function countMarkedErrors(ops) {
   return errors;
 }
 
+// Recent countUnfixedErrors answers, newest first.
+const unfixedCache = [];
+
 // Errors still present in `typed`, under the configured metric. Every metric
 // counts in characters, so a task's thresholds keep their meaning when the
 // metric changes. Characters not yet reached never count, matching the
@@ -334,7 +374,21 @@ export function countMarkedErrors(ops) {
 export function countUnfixedErrors(metric, typed, reference) {
   if (!reference || !typed) return 0;
 
-  return countMarkedErrors(markText(normalizeErrorMetric(metric), typed, reference));
+  const kind = normalizeErrorMetric(metric);
+  // The same count is asked for repeatedly: each keystroke needs it for the
+  // text before and after (countNewErrors), the live stats ask again, and they
+  // refresh every 100 ms whether or not anything changed. Under the alignment
+  // metrics each answer is an alignment of the whole passage, so remember the
+  // last few; the count before a keystroke is the count after the previous one.
+  for (let k = 0; k < unfixedCache.length; k++) {
+    const hit = unfixedCache[k];
+    if (hit.kind === kind && hit.typed === typed && hit.reference === reference) return hit.count;
+  }
+
+  const count = countMarkedErrors(markText(kind, typed, reference));
+  unfixedCache.unshift({ kind, typed, reference, count });
+  if (unfixedCache.length > 4) unfixedCache.pop();
+  return count;
 }
 
 // How many of the characters just entered were mistakes, under the configured

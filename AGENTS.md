@@ -35,7 +35,13 @@ The `errorMetric` config flag (text modes) chooses the same three comparisons fo
 `markingMode`, so a task can show word alignment while scoring by character alignment.
 Every metric counts in characters, so a task's thresholds keep their meaning. Finishing
 a passage (`allowMistakes`) is judged off the `markingMode` marks too: nothing left to
-type, rather than a keystroke count, so a skipped character can't make it unfinishable. Both flags
+type, rather than a keystroke count, so a skipped character can't make it unfinishable
+(under `word`, only a later word counts as moving past a word, so the last word stays
+pending until typed; a separator alone can't end the passage mid-word).
+The alignments are exact at any drift: they start in a narrow band and widen until the
+result is provably optimal, so a skipped or repeated line is charged only its own
+characters. The typed-length cap (`maxTypedLength`) leaves room for a quarter of the
+passage in extras. Both flags
 default to `positional`, leaving existing courses unchanged, and an unrecognised value
 falls back to it with a console warning. See `client/text-metrics.js`.
 
