@@ -352,6 +352,17 @@
   padding: 0 2px;
 }
 
+/* The same marker for a skipped or an added newline (alignment marking modes).
+   Without a glyph the span is zero-width, so the skipped style's dotted
+   underline and the added style's strike-through had nothing to draw on, while
+   the slip still counted in "Errors Left". The marker takes its colour and
+   decoration from the span. */
+.bespoke .typing-text .char-missing.char-newline::before,
+.bespoke .typing-text .char-extra.char-newline::before {
+  content: '\21B5'; /* ↵ */
+  padding: 0 2px;
+}
+
 .bespoke .typing-text .cursor-position {
   position: relative;
 }

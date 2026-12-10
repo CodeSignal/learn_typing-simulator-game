@@ -79,12 +79,27 @@ character at index 100 counts as **1** error under `character`, **3** under
 `word`, and **1,358** under `positional`, because every position after the slip
 is out of step. See `client/text-metrics.js`.
 
+The alignment finds the cheapest reading of what has been typed so far, however
+far the typing drifts. Skipping a whole line, or typing one twice, costs the
+characters skipped or added (exactly under `character`, a character or two more
+under `word`, which aligns whole words first) once the typing after it outweighs
+the slip; until then the cheaper reading can be that the next line is being
+mistyped over the skipped one, and it settles as typing continues. It searches
+near the diagonal first and widens only when the slip needs it, so ordinary
+typing stays cheap on every keystroke.
+
 Finishing the passage is judged off the same marks. Under `character` and `word`,
 reaching the last character finishes the task even if a character was skipped or
 added along the way. Counting keystrokes instead left a passage with one skipped
 character impossible to finish: it looked done, one mistake marked, and nothing
 happened. `positional` still needs as many characters typed as the passage has,
-which is visible there: the last character stays grey under the cursor.
+which is visible there: the last character stays grey under the cursor. Under
+`word`, the passage's last word has to be typed before the passage finishes: a
+space or punctuation mark typed partway through it, or in place of it, leaves the
+rest grey rather than marking it skipped, since finishing locks the task and the
+typist could not go back. Under the alignment modes the typed text may run a
+quarter of the passage (at least 64 characters) longer than the passage itself,
+room for several lines typed twice, before further keystrokes are refused.
 
 Backspace chords are handled by the app rather than left to the browser
 (`handleDeleteChord` in `client/input.js`):

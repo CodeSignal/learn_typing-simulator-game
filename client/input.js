@@ -293,12 +293,23 @@ function applyDelete(field, start, end) {
     return;
   }
 
-  field.value = field.value.slice(0, start) + field.value.slice(end);
-  field.setSelectionRange(start, start);
-
   if (state.keyboardEnabled && isKeyAvailable('backspace')) {
     highlightKey('backspace', false);
   }
+
+  // A visible text box (the audio/gist notes, the meteorite answer) has an undo
+  // history the user relies on, and assigning `value` wipes it: Cmd+Z after an
+  // over-eager word delete brought nothing back. Deleting through the editor
+  // keeps the step undoable, and the editor fires the `input` event itself.
+  if (field !== state.hiddenInput) {
+    field.setSelectionRange(start, end);
+    if (document.execCommand && document.execCommand('delete')) {
+      return;
+    }
+  }
+
+  field.value = field.value.slice(0, start) + field.value.slice(end);
+  field.setSelectionRange(start, start);
 
   // Mirrors the Tab handler below: the value was changed programmatically, so
   // the consumers listening for `input` have to be told.
