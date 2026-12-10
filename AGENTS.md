@@ -38,10 +38,17 @@ a passage (`allowMistakes`) is judged off the `markingMode` marks too: nothing l
 type, rather than a keystroke count, so a skipped character can't make it unfinishable
 (under `word`, only a later word counts as moving past a word, so the last word stays
 pending until typed; a separator alone can't end the passage mid-word).
-The alignments are exact at any drift: they start in a narrow band and widen until the
-result is provably optimal, so a skipped or repeated line is charged only its own
-characters. The typed-length cap (`maxTypedLength`) leaves room for a quarter of the
-passage in extras. Both flags
+The alignments find the cheapest reading of the text typed so far, at any drift: they
+start in a narrow band and widen until the result is provably optimal. "Cheapest" is
+per mode: `character` minimises character edits; `word` minimises token edits first and
+aligns characters only inside paired tokens, so its counts can run a little higher. A
+skipped or repeated line is charged its own characters (exactly, under `character`)
+once the typing after it outweighs it; until then the cheaper reading can be that the
+next line is being mistyped over it. The error count under `character` is the
+alignment's cost, computed from two rows of its table without building marks. The
+typed-length cap (`maxTypedLength`) is the passage length under `positional`, which
+leaves no room for extras; under `character` and `word` it adds the greater of 64
+characters or a quarter of the passage, and input past it is cut off. Both flags
 default to `positional`, leaving existing courses unchanged, and an unrecognised value
 falls back to it with a console warning. See `client/text-metrics.js`.
 

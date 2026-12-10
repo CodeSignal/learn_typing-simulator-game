@@ -80,80 +80,165 @@ export function editDistance(a, b) {
 // Ordinary typing settles in the first band; skipping a line of the passage, or
 // typing one twice, takes a wider one, where a fixed band used to align every
 // later character against the wrong text and report hundreds of errors.
+//
+// Only the cost decides whether a band is wide enough, so the widening passes
+// keep two rows of the table and build no marks (prefixCost). Marks are traced
+// once, in the band that passed.
 function alignToPrefix(typed, reference) {
+  return traceWithinBand(typed, reference, settleBand(typed, reference).band);
+}
+
+// The narrowest doubling of INITIAL_BAND whose banded cost is provably optimal,
+// and that cost.
+function settleBand(typed, reference) {
   const limit = Math.max(typed.length, reference.length);
   for (let band = INITIAL_BAND; ; band *= 2) {
-    const result = alignWithinBand(typed, reference, band);
-    if ((result && result.cost <= band) || band >= limit) return result;
+    const cost = costWithinBand(typed, reference, band);
+    if (cost <= band || band >= limit) return { band, cost };
   }
 }
 
-// One pass of alignToPrefix, restricted to cells within `band` of the diagonal.
-// Returns null when no end cell is in reach (the typed text is more than `band`
-// longer than the whole reference).
-function alignWithinBand(typed, reference, band) {
+// The cost of the best prefix alignment: every substitution, skipped character
+// and added character, which is exactly the number of error marks
+// alignToPrefix would produce. This is what the `character` error metric needs
+// on every keystroke, without the marks.
+function prefixCost(typed, reference) {
+  return settleBand(typed, reference).cost;
+}
+
+const UNREACHABLE = 0x3fffffff;
+
+// One pass of the band search, keeping only the previous and current rows.
+// Returns UNREACHABLE when no end cell is in reach (the typed text is more than
+// `band` longer than the whole reference).
+function costWithinBand(typed, reference, band) {
   const n = typed.length;
   const m = reference.length;
-
-  // Only cells within the band are reachable, so each row stores just that
-  // window. Storing full rows would allocate the whole n×m matrix on every
-  // keystroke, which on a passage of any length is megabytes.
   const width = Math.min(2 * band + 1, m + 1);
-  const INF = 0x3fffffff;
-  const cells = new Int32Array((n + 1) * width).fill(INF);
+  let prev = new Int32Array(width);
+  let cur = new Int32Array(width);
 
-  const lo = (i) => Math.max(0, i - band);
-  const hi = (i) => Math.min(m, i + band);
-  const at = (i, j) => (j < lo(i) || j > hi(i) ? INF : cells[i * width + (j - lo(i))]);
-  const put = (i, j, v) => { cells[i * width + (j - lo(i))] = v; };
-
-  for (let j = lo(0); j <= hi(0); j++) put(0, j, j);
+  // Row i holds columns lo..hi, stored from index 0.
+  let prevLo = 0;
+  let prevHi = Math.min(m, band);
+  for (let j = 0; j <= prevHi; j++) prev[j] = j;
 
   for (let i = 1; i <= n; i++) {
-    for (let j = lo(i); j <= hi(i); j++) {
+    const lo = Math.max(0, i - band);
+    const hi = Math.min(m, i + band);
+    if (lo > hi) return UNREACHABLE;
+    const t = typed.charCodeAt(i - 1);
+
+    for (let j = lo; j <= hi; j++) {
       if (j === 0) {
-        put(i, 0, i);
+        cur[0] = i;
         continue;
       }
-      const sub = at(i - 1, j - 1) + (typed[i - 1] === reference[j - 1] ? 0 : 1);
-      const del = at(i - 1, j) + 1;      // typed character absent from the reference
-      const ins = at(i, j - 1) + 1;      // reference character never typed
-      put(i, j, Math.min(sub, del, ins));
+      // The diagonal cell is always inside the previous row's band.
+      let best = prev[j - 1 - prevLo] + (t === reference.charCodeAt(j - 1) ? 0 : 1);
+      if (j <= prevHi) best = Math.min(best, prev[j - prevLo] + 1);   // typed character absent from the reference
+      if (j > lo) best = Math.min(best, cur[j - 1 - lo] + 1);         // reference character never typed
+      cur[j - lo] = best;
     }
+
+    const swap = prev;
+    prev = cur;
+    cur = swap;
+    prevLo = lo;
+    prevHi = hi;
+  }
+
+  let cost = UNREACHABLE;
+  for (let k = 0; k <= prevHi - prevLo; k++) cost = Math.min(cost, prev[k]);
+  return cost;
+}
+
+// Steps recorded by traceWithinBand, one byte per cell.
+const STEP_DIAGONAL = 0;  // match or substitute
+const STEP_EXTRA = 1;     // typed character absent from the reference
+const STEP_MISSING = 2;   // reference character never typed
+
+// The marks for one band. Costs roll over two rows as in costWithinBand; only
+// the step taken into each cell is kept for the whole table, a byte per cell.
+function traceWithinBand(typed, reference, band) {
+  const n = typed.length;
+  const m = reference.length;
+  const width = Math.min(2 * band + 1, m + 1);
+  const steps = new Uint8Array((n + 1) * width);
+  const lo = (i) => Math.max(0, i - band);
+  let prev = new Int32Array(width);
+  let cur = new Int32Array(width);
+
+  let prevLo = 0;
+  let prevHi = Math.min(m, band);
+  for (let j = 0; j <= prevHi; j++) {
+    prev[j] = j;
+    steps[j] = STEP_MISSING;
+  }
+
+  for (let i = 1; i <= n; i++) {
+    const rowLo = lo(i);
+    const rowHi = Math.min(m, i + band);
+    if (rowLo > rowHi) return null;
+    const t = typed.charCodeAt(i - 1);
+    const row = i * width;
+
+    for (let j = rowLo; j <= rowHi; j++) {
+      if (j === 0) {
+        cur[0] = i;
+        steps[row] = STEP_EXTRA;
+        continue;
+      }
+      // Ties go to the diagonal, then to an extra, then to a missing character.
+      let best = prev[j - 1 - prevLo] + (t === reference.charCodeAt(j - 1) ? 0 : 1);
+      let step = STEP_DIAGONAL;
+      if (j <= prevHi && prev[j - prevLo] + 1 < best) {
+        best = prev[j - prevLo] + 1;
+        step = STEP_EXTRA;
+      }
+      if (j > rowLo && cur[j - 1 - rowLo] + 1 < best) {
+        best = cur[j - 1 - rowLo] + 1;
+        step = STEP_MISSING;
+      }
+      cur[j - rowLo] = best;
+      steps[row + (j - rowLo)] = step;
+    }
+
+    const swap = prev;
+    prev = cur;
+    cur = swap;
+    prevLo = rowLo;
+    prevHi = rowHi;
   }
 
   // Where in the reference did this typing get to? Prefer consuming more of it
   // when two stopping points cost the same.
-  let best = -1;
-  for (let j = lo(n); j <= hi(n); j++) {
-    if (best < 0 || at(n, j) <= at(n, best)) best = j;
+  let end = prevLo;
+  for (let j = prevLo; j <= prevHi; j++) {
+    if (prev[j - prevLo] <= prev[end - prevLo]) end = j;
   }
-  if (best < 0) return null;
-  const cost = at(n, best);
+  const cost = prev[end - prevLo];
 
   const ops = [];
   let i = n;
-  let j = best;
+  let j = end;
   while (i > 0 || j > 0) {
-    const here = at(i, j);
-    if (i > 0 && j > 0 && here === at(i - 1, j - 1) + (typed[i - 1] === reference[j - 1] ? 0 : 1)) {
+    const step = steps[i * width + (j - lo(i))];
+    if (step === STEP_DIAGONAL) {
       ops.push({ op: typed[i - 1] === reference[j - 1] ? 'match' : 'substitute', char: reference[j - 1] });
       i--;
       j--;
-    } else if (i > 0 && here === at(i - 1, j) + 1) {
+    } else if (step === STEP_EXTRA) {
       ops.push({ op: 'extra', char: typed[i - 1] });
       i--;
-    } else if (j > 0) {
+    } else {
       ops.push({ op: 'missing', char: reference[j - 1] });
       j--;
-    } else {
-      ops.push({ op: 'extra', char: typed[i - 1] });
-      i--;
     }
   }
   ops.reverse();
 
-  return { ops, consumed: best, cost };
+  return { ops, consumed: end, cost };
 }
 
 function markPositional(typed, reference) {
@@ -385,7 +470,11 @@ export function countUnfixedErrors(metric, typed, reference) {
     if (hit.kind === kind && hit.typed === typed && hit.reference === reference) return hit.count;
   }
 
-  const count = countMarkedErrors(markText(kind, typed, reference));
+  // Under `character` the count is the alignment's cost, so the marks need not
+  // be built: the search keeps two rows of its table instead of all of them.
+  const count = kind === 'character'
+    ? prefixCost(typed, reference)
+    : countMarkedErrors(markText(kind, typed, reference));
   unfixedCache.unshift({ kind, typed, reference, count });
   if (unfixedCache.length > 4) unfixedCache.pop();
   return count;

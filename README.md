@@ -79,8 +79,12 @@ character at index 100 counts as **1** error under `character`, **3** under
 `word`, and **1,358** under `positional`, because every position after the slip
 is out of step. See `client/text-metrics.js`.
 
-The alignment is exact however far the typing drifts: skipping a whole line, or
-typing one twice, costs exactly the characters skipped or added. It searches
+The alignment finds the cheapest reading of what has been typed so far, however
+far the typing drifts. Skipping a whole line, or typing one twice, costs the
+characters skipped or added (exactly under `character`, a character or two more
+under `word`, which aligns whole words first) once the typing after it outweighs
+the slip; until then the cheaper reading can be that the next line is being
+mistyped over the skipped one, and it settles as typing continues. It searches
 near the diagonal first and widens only when the slip needs it, so ordinary
 typing stays cheap on every keystroke.
 
