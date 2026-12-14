@@ -22,6 +22,10 @@ import { AudioGame } from './audio-game.js';
 // How long typing has to pause before the notes are saved.
 const AUTOSAVE_DELAY_MS = 1000;
 
+// Waits between attempts at the final save while it is not getting through;
+// the last one repeats.
+const FINAL_SAVE_RETRY_MS = [1000, 2000, 4000];
+
 // Media keys, headphone buttons and the OS media controls drive the page's
 // media session; with a handler set, the browser calls it instead of acting,
 // so these do nothing during a listen.
@@ -45,6 +49,7 @@ export class GistGame extends AudioGame {
 
     this.saveTimer = null;
     this.lastSaved = null;
+    this.saveRefused = false;
 
     this._onListen = this._onListen.bind(this);
     this._onVolume = () => {
@@ -223,6 +228,12 @@ export class GistGame extends AudioGame {
   // Called by completion.js on Finish, in place of posting a stats file: the
   // server composes it from the notes. A 409 means the notes were already
   // submitted (another tab), which is fine to treat as done.
+  //
+  // The notes box is already gone by now, so this save is the candidate's last
+  // word: if it does not get through (the connection dropped, the server is
+  // restarting), it is retried until it does, and the page says the notes are
+  // not saved yet instead of that they were recorded. Only an answer that
+  // asking again cannot change (the notes are refused) gives up.
   async saveStats(stats) {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
@@ -231,9 +242,22 @@ export class GistGame extends AudioGame {
       elapsed: stats && Number.isFinite(stats.totalTime) ? stats.totalTime : this._elapsedSeconds(),
       final: true
     });
-    const response = await fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    if (!response.ok && response.status !== 409) {
-      throw new Error(`Saving notes failed (${response.status})`);
+
+    for (let attempt = 0; ; attempt++) {
+      let status = 0;
+      try {
+        const response = await fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        if (response.ok || response.status === 409) return;
+        status = response.status;
+      } catch (error) {
+        // No answer at all: try again below.
+      }
+      if (status >= 400 && status < 500) {
+        this.saveRefused = true;
+        throw new Error(`Saving notes failed (${status})`);
+      }
+      this._showResult('Your notes are not saved yet. Keep this page open: it is still trying, and will say when they are recorded.');
+      await new Promise((resolve) => setTimeout(resolve, FINAL_SAVE_RETRY_MS[Math.min(attempt, FINAL_SAVE_RETRY_MS.length - 1)]));
     }
   }
 
@@ -273,11 +297,18 @@ export class GistGame extends AudioGame {
   // No stats dashboard: speed and accuracy are not what this task measures, and
   // showing them would push the candidate toward the wrong behaviour.
   renderResult() {
+    this._showResult(this.saveRefused
+      ? 'Your notes could not be saved. Reload the page and press Finish notes again.'
+      : 'Your notes have been recorded.');
+  }
+
+  // The finished view, with one line of text.
+  _showResult(text) {
     if (!state.completionScreen) return;
     const heading = state.completionScreen.querySelector('h2');
     const message = state.completionScreen.querySelector('p');
     if (heading) heading.style.display = 'none';
-    if (message) message.textContent = 'Your notes have been recorded.';
+    if (message) message.textContent = text;
     const startOver = document.getElementById('btn-start-over');
     if (startOver) startOver.style.display = 'none';
     if (state.statsDashboard) state.statsDashboard.style.display = 'none';

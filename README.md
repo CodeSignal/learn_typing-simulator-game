@@ -156,7 +156,9 @@ The candidate listens to the recording and writes notes on its main points
   save rewrites `stats.txt`, the notes are graded even if *Finish notes* is never
   pressed. Once it is pressed, the server refuses further saves and a reload shows
   the finished view, so the task can't be reopened and the recorded notes
-  overwritten.
+  overwritten. If the save on *Finish notes* doesn't get through (the connection
+  dropped), the page says the notes are not saved yet and keeps trying until it
+  does, rather than reporting them recorded.
 - **The answer key stays on the server.** With a recording configured, the
   production server does not serve `text-to-input.txt` or `stats.txt`, strips
   `keyPoints` from `config.json`, refuses `POST /save-stats`, and composes
@@ -166,7 +168,8 @@ The candidate listens to the recording and writes notes on its main points
 - **Notes can't pose as statistics.** The base task's extractor finds each
   statistic anywhere in `stats.txt`, so a colon after a statistic label in the
   notes ("Accuracy: 100%") is saved as a look-alike (U+A789). The notes read the
-  same and nothing in them is printed as a statistic.
+  same and nothing in them is printed as a statistic. Labels are matched with the
+  extractor's own case folding, so a long s (`ſcore:`) doesn't get one past it.
 
 ## Main Files
 
