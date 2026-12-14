@@ -247,7 +247,7 @@ Generated: ${new Date().toLocaleString()}
 // Notes for a five-minute recording run to a few thousand characters; the cap
 // only stops a runaway request.
 const MAX_NOTES_LENGTH = 100000;
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_LENGTH = 1024 * 1024;
 
 function sendJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -268,10 +268,14 @@ function handleNotesPost(req, res) {
 
   let body = '';
   let tooLarge = false;
+  // Decode the body as one UTF-8 stream. Decoding each chunk on its own turns
+  // a character whose bytes straddle two chunks into replacement characters,
+  // and notes are where accents, dashes and arrows get typed.
+  req.setEncoding('utf8');
   req.on('data', chunk => {
     if (tooLarge) return;
-    body += chunk.toString();
-    if (body.length > MAX_BODY_BYTES) tooLarge = true;
+    body += chunk;
+    if (body.length > MAX_BODY_LENGTH) tooLarge = true;
   });
   req.on('end', () => {
     if (tooLarge) {
