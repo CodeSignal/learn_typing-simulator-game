@@ -189,7 +189,13 @@ function readNotes() {
 // printed to the grader as real statistics, and a blank line followed by
 // "Generated:" would cut the notes short. Swapping the colon after those labels
 // for a look-alike (U+A789) breaks the match and leaves the text reading the same.
-const STAT_LABELS = /(Total Errors Made|Errors Left \(Unfixed\)|Total Time|Accuracy|Speed|Generated|Status|Score|Expected Transcription|Submitted Transcription|Key Points)(\s*):/gi;
+//
+// The labels have to be matched at least as loosely as the extractor matches
+// them. Its Status and Score patterns use Python's re.IGNORECASE, which folds
+// case across Unicode: "\u017Fcore: 5", spelled with a long s, is a Score to
+// it. The `u` flag gives this pattern the same folding; without it that
+// spelling went through untouched and printed "Score: 5" to the grader.
+const STAT_LABELS = /(Total Errors Made|Errors Left \(Unfixed\)|Total Time|Accuracy|Speed|Generated|Status|Score|Expected Transcription|Submitted Transcription|Key Points)(\s*):/giu;
 
 function neutralizeStatLabels(text) {
   return text.replace(STAT_LABELS, '$1$2꞉');
