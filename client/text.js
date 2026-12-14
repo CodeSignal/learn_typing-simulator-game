@@ -93,6 +93,16 @@ export function renderText() {
       : correctCharsCount >= requiredCorrectChars
   );
 
+  // The typing can reach the end of the passage with part of it still to type:
+  // under word marking a letter dropped from the last word stays pending behind
+  // the final punctuation ("outag." for "outage."), because a word is only past
+  // once a later word is typed. The passage then looks finished, one letter a
+  // shade greyer, and nothing happens. Say so (stats.js) and underline what is
+  // left. Every other pending mark sits ahead of the typing, so the last mark
+  // being reached while something is pending picks out exactly this state.
+  state.textLeftBehind = !isComplete && !isRacing && !!state.config.allowMistakes &&
+    marks.length > 0 && marks[marks.length - 1].op !== 'pending';
+
   if (isComplete) {
     console.log('Completion detected! Showing completion screen.');
     console.log('Correct chars:', correctCharsCount, 'Required:', requiredCorrectChars);
@@ -168,6 +178,10 @@ export function renderText() {
       }
     } else {
       displayChar = escapeHtml(char);
+    }
+
+    if (state.textLeftBehind && marks[i].op === 'pending') {
+      className += ' char-left-behind';
     }
 
     // Add cursor class to the character at the typing position

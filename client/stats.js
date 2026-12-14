@@ -350,6 +350,15 @@ export function updateRealtimeStats() {
     state.realtimeStatsContainer.appendChild(notice);
   }
 
+  // The typing reached the end of the passage with grey text behind it (see
+  // renderText): without a word about it the task just seems not to end.
+  if (state.textLeftBehind) {
+    const notice = document.createElement('div');
+    notice.className = 'text-left-notice';
+    notice.textContent = 'Grey text left. Backspace to it and type it to finish.';
+    state.realtimeStatsContainer.appendChild(notice);
+  }
+
   const hasActiveTimer = state.config.gameType === 'meteoriteRain' || state.startTime !== null;
 
   if (hasActiveTimer && !state.realtimeStatsInterval) {

@@ -97,7 +97,10 @@ which is visible there: the last character stays grey under the cursor. Under
 `word`, the passage's last word has to be typed before the passage finishes: a
 space or punctuation mark typed partway through it, or in place of it, leaves the
 rest grey rather than marking it skipped, since finishing locks the task and the
-typist could not go back. Under the alignment modes the typed text may run a
+typist could not go back. When the typing reaches the end of the passage that
+way (`outag.` for `outage.`), the grey text is underlined and a line under the
+live stats says to backspace to it and type it; otherwise the passage looks
+finished and nothing happens. Under the alignment modes the typed text may run a
 quarter of the passage (at least 64 characters) longer than the passage itself,
 room for several lines typed twice, before further keystrokes are refused.
 

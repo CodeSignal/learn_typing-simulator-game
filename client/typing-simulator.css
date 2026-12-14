@@ -219,6 +219,17 @@
   padding-top: 4px;
 }
 
+/* Under the live stats when the typing has reached the end of the passage with
+   text still to type behind it (textLeftBehind in text.js). Wraps: the stats
+   column is narrow. */
+.bespoke .text-left-notice {
+  font-size: var(--Fonts-Body-Default-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--Colors-Alert-Warning-Default);
+  padding-top: 4px;
+}
+
 /* The Caps key stays lit while Caps Lock is on: a steady state, unlike the
    brief flash of a key press. */
 .bespoke .keyboard-key.locked {
@@ -324,6 +335,12 @@
 .bespoke .typing-text .char-missing {
   color: var(--Colors-Alert-Error-Default);
   border-bottom: 2px dotted var(--Colors-Alert-Error-Default);
+}
+
+/* Text still to type that the typing has already gone past (textLeftBehind in
+   text.js): grey alone is one shade off the typed text and easy to miss. */
+.bespoke .typing-text .char-pending.char-left-behind {
+  border-bottom: 2px dotted var(--Colors-Alert-Warning-Default);
 }
 
 /* A character the typist added that belongs to no reference position. */

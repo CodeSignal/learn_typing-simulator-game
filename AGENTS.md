@@ -37,7 +37,10 @@ Every metric counts in characters, so a task's thresholds keep their meaning. Fi
 a passage (`allowMistakes`) is judged off the `markingMode` marks too: nothing left to
 type, rather than a keystroke count, so a skipped character can't make it unfinishable
 (under `word`, only a later word counts as moving past a word, so the last word stays
-pending until typed; a separator alone can't end the passage mid-word).
+pending until typed; a separator alone can't end the passage mid-word). When the typing
+reaches the end of the passage with text still pending behind it, `renderText` sets
+`state.textLeftBehind`: the pending text is underlined (`char-left-behind`) and the live
+stats show a notice, the same way they show the Caps Lock one.
 The alignments find the cheapest reading of the text typed so far, at any drift: they
 start in a narrow band and widen until the result is provably optimal. "Cheapest" is
 per mode: `character` minimises character edits; `word` minimises token edits first and

@@ -30,6 +30,7 @@ export const state = {
   keyboardEnabled: false,
   keyboardMarksErrors: false,
   capsLockOn: false,
+  textLeftBehind: false,
   activeKeyElement: null,
   activeKeyTimeout: null,
 
