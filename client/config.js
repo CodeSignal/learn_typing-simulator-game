@@ -38,6 +38,16 @@ export async function loadConfig() {
   }
 }
 
+// A meeting-notes (gist) task with a recording keeps its transcript and key
+// points on the server, which adds them to the stats file itself (server.js),
+// so the page neither fetches nor needs them. Without a recording the page
+// reads the transcript aloud instead, so it still loads it. Mirrors isGistTask
+// in server.js.
+export function referenceStaysOnServer(config) {
+  return !!config && config.gameType === 'audio' && config.gradeMode === 'gist' &&
+    !!(config.audio && typeof config.audio.src === 'string' && config.audio.src);
+}
+
 function warnIfUnknown(key, value, normalize) {
   if (value !== undefined && normalize(value) !== value) {
     console.warn(`Unknown ${key} "${value}", falling back to "${normalize(value)}"`);

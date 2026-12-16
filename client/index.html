@@ -149,6 +149,21 @@
               <!-- Native audio player (play/pause, seek, elapsed / total time, volume, and
                    playback speed via its menu), sized/tinted to fit the design system. -->
               <audio id="audio-player" class="audio-player" controls controlsList="nodownload" preload="none"></audio>
+              <!-- Meeting-notes (gist) player, shown by GistGame in place of the native one:
+                   each listen plays through like a meeting, so it offers no pause, seek or
+                   playback-speed control. -->
+              <div id="gist-player" class="gist-player" style="display: none;">
+                <button id="btn-gist-listen" class="button button-primary" type="button">Play recording</button>
+                <div id="gist-progress" class="gist-progress" role="progressbar" aria-label="Recording progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div id="gist-progress-fill" class="gist-progress-fill"></div>
+                </div>
+                <div class="gist-player-row">
+                  <span id="gist-time" class="gist-time">0:00 / --:--</span>
+                  <label class="gist-volume">Volume
+                    <input id="gist-volume" type="range" min="0" max="1" step="0.05" value="1">
+                  </label>
+                </div>
+              </div>
               <!-- Fallback controls, shown only when no clip URL is configured (speech synthesis). -->
               <div id="audio-fallback" class="audio-controls" style="display: none;">
                 <button id="btn-audio-play" class="button button-primary" type="button">Play audio</button>

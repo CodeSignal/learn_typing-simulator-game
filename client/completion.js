@@ -2,6 +2,9 @@
 //
 // Modes own their own results. A game class may implement any of:
 //   serializeStats(stats) -> string   the stats.txt body for that mode
+//   saveStats(stats) -> Promise       saves the result itself instead (the
+//                                     meeting-notes mode, whose stats the
+//                                     server composes)
 //   renderResult(stats)               what the candidate sees when finished
 //   allowsRestart() -> boolean        false hides the restart / Start Over controls
 // Anything not implemented falls back to the standard behaviour below, so only
@@ -124,12 +127,32 @@ export function showCompletionScreen() {
     return;
   }
 
-  const payload = (game && typeof game.serializeStats === 'function')
-    ? game.serializeStats(stats)
-    : buildStandardPayload(stats);
+  let saving;
+  if (game && typeof game.saveStats === 'function') {
+    saving = game.saveStats(stats);
+  } else {
+    const payload = (game && typeof game.serializeStats === 'function')
+      ? game.serializeStats(stats)
+      : buildStandardPayload(stats);
+    saving = postStatsText(payload);
+  }
 
-  postStatsText(payload).then(render, (error) => {
+  saving.then(render, (error) => {
     console.error('Could not save statistics:', error);
     render();
   });
+}
+
+// Show a mode's finished view without saving anything: for a task that was
+// already finished before this page load, where saving again would overwrite
+// what was recorded (see GistGame).
+export function showRecordedResult() {
+  if (state.statsDashboard) state.statsDashboard.style.display = 'none';
+  prepareResultView();
+  const game = state.currentGame;
+  if (game && typeof game.renderResult === 'function') {
+    game.renderResult(null);
+  } else {
+    renderDefaultResult();
+  }
 }

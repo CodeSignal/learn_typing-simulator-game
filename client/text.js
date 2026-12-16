@@ -3,6 +3,7 @@
 import { state } from './state.js';
 import { showCompletionScreen } from './completion.js';
 import { markText, nothingLeftToType } from './text-metrics.js';
+import { referenceStaysOnServer } from './config.js';
 
 function escapeHtml(text) {
   const div = document.createElement('div');
@@ -11,6 +12,14 @@ function escapeHtml(text) {
 }
 
 export async function loadText() {
+  // The transcript is the answer key of a meeting-notes task, and the server
+  // does not serve it (see referenceStaysOnServer).
+  if (referenceStaysOnServer(state.config)) {
+    state.originalText = '';
+    state.charStates.length = 0;
+    return;
+  }
+
   try {
     const response = await fetch('./text-to-input.txt');
     if (!response.ok) {
