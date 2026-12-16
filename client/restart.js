@@ -14,6 +14,9 @@ export function restart() {
   if (state.hiddenInput) {
     state.hiddenInput.value = '';
   }
+  // Nothing is typed, so nothing is left behind; the live stats below are
+  // redrawn before the passage is.
+  state.textLeftBehind = false;
 
   // Reset statistics
   state.startTime = null;
