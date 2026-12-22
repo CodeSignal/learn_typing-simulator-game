@@ -174,7 +174,9 @@ The candidate listens to the recording and writes notes on its main points
   save rewrites `stats.txt`, the notes are graded even if *Finish notes* is never
   pressed. Once it is pressed, the server refuses further saves and a reload shows
   the finished view, so the task can't be reopened and the recorded notes
-  overwritten. If the save on *Finish notes* doesn't get through (the connection
+  overwritten. A page load keeps the task off screen until the server has said
+  what was saved (or five seconds have passed), so a reload never shows an empty
+  notes box and a full listen budget on its way to the real state. If the save on *Finish notes* doesn't get through (the connection
   dropped), the page says the notes are not saved yet and keeps trying until it
   does, rather than reporting them recorded.
 - **The answer key stays on the server.** With a recording configured, the

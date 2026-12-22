@@ -10,7 +10,8 @@
 // - The notes are saved to the server as the candidate types, so a reload
 //   restores them and they are graded even if Finish is never pressed. Once
 //   Finish is pressed the server refuses further saves, and a reload shows the
-//   finished view instead of reopening the task.
+//   finished view instead of reopening the task. A page load shows nothing of
+//   the task until it knows which of these it is.
 // - The server composes the stats file and holds the reference (key points and
 //   transcript); the page never receives it (see server.js, /notes).
 
@@ -25,6 +26,9 @@ const AUTOSAVE_DELAY_MS = 1000;
 // Waits between attempts at the final save while it is not getting through;
 // the last one repeats.
 const FINAL_SAVE_RETRY_MS = [1000, 2000, 4000];
+
+// How long a page load waits for the saved state before showing the task anyway.
+const RESTORE_TIMEOUT_MS = 5000;
 
 // Media keys, headphone buttons and the OS media controls drive the page's
 // media session; with a handler set, the browser calls it instead of acting,
@@ -102,7 +106,27 @@ export class GistGame extends AudioGame {
     document.addEventListener('visibilitychange', this._onVisibility);
 
     this._renderPlayer();
-    this._restoreNotes();
+    this._showTaskWhenRestored();
+  }
+
+  // The saved state (the notes, the listens used, whether Finish was pressed)
+  // lives on the server and arrives a moment after the page does. Until it
+  // does, the task is kept off screen: showing it first puts up an empty notes
+  // box and a full listen budget, then swaps them for what was saved or, on a
+  // finished task, for the finished view. If the server does not answer in
+  // time, the task is shown anyway, as it is when nothing was saved.
+  async _showTaskWhenRestored() {
+    this._setTaskShown(false);
+    const restored = Promise.all([this._restoreNotes(), this.playsLoaded]);
+    const timeout = new Promise((resolve) => setTimeout(resolve, RESTORE_TIMEOUT_MS));
+    await Promise.race([restored, timeout]);
+    if (!this.hasSubmitted) this._setTaskShown(true);
+  }
+
+  // The task is the recording and notes box plus the live timer under them.
+  _setTaskShown(shown) {
+    if (this.container) this.container.style.display = shown ? 'flex' : 'none';
+    if (state.keyboardStatsWrapper) state.keyboardStatsWrapper.style.display = shown ? '' : 'none';
   }
 
   _configuredRate() {
