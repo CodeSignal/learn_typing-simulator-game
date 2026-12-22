@@ -45,6 +45,7 @@ export class AudioGame {
     // capture the gist under realistic pressure. A "listen" is counted when
     // playback starts from the beginning; resuming after a mid-clip pause does not.
     this.playsUsed = 0;
+    this.playsLoaded = null;
     this.listenInProgress = false;
     this.furthestTime = 0;
     this._onAudioPlay = () => this._handlePlay();
@@ -96,8 +97,9 @@ export class AudioGame {
         this.audioEl.addEventListener('timeupdate', this._onTimeUpdate);
         this.audioEl.addEventListener('seeking', this._onSeeking);
         // The count lives on the server, so reloading the page does not hand the
-        // candidate a fresh listen budget.
-        this._loadPlaysUsed();
+        // candidate a fresh listen budget. The promise settles once it is known
+        // (GistGame waits for it before showing the task).
+        this.playsLoaded = this._loadPlaysUsed();
       }
       this.audioEl.src = this._audioSrc();       // preload="none": no fetch yet
       const rate = state.config.audio && state.config.audio.rate;
